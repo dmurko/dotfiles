@@ -389,14 +389,15 @@
             url = "https://api.ahrefs.com/mcp/mcp";
           };
 
-          # Google Search Console MCP (OAuth mode).
+          # Google Search Console MCP (service account: no token expiry).
+          # The account needs Restricted access on each Search Console property.
           # https://suganthan.com/blog/google-search-console-mcp-server/
           gsc = {
             command = "${pkgs.nodejs}/bin/npx";
             args = [ "-y" "suganthan-gsc-mcp" ];
             env = {
-              GSC_AUTH_MODE = "oauth";
-              GSC_OAUTH_SECRETS_FILE = "\${GSC_OAUTH_SECRETS_FILE}";
+              GSC_AUTH_MODE = "service_account";
+              GSC_KEY_FILE = "\${GSC_KEY_FILE}";
               GSC_SITE_URL = "\${GSC_SITE_URL}";
             };
           };
