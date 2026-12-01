@@ -57,6 +57,15 @@ for i in "${!roots[@]}"; do
   fi
   roots[i]=$resolved
 done
+# On macOS, / reaches home folders as /System/Volumes/Data/Users/..., where
+# the home-folder skips below don't match. Scan /Users instead and skip
+# /System/Volumes (see the find below).
+for root in "${roots[@]}"; do
+  if [[ "$root" == / && -d /System/Volumes/Data/Users ]]; then
+    roots+=(/Users)
+    break
+  fi
+done
 home=$(cd -- "$HOME" && pwd -P)
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
@@ -90,6 +99,7 @@ for root in "${roots[@]}"; do
   # App bundles ship their own node_modules and __pycache__; deleting them
   # breaks the app.
   skip=(-name '*.app')
+  [[ "$root" == / ]] && skip+=(-o -path /System/Volumes)
   # ~/Library, ~/Applications and dot folders in $HOME hold app data, not
   # project output. Skip them whenever the scan reaches $HOME.
   if [[ "$root" == / || "$home" == "$root" || "$home" == "$root"/* ]]; then
@@ -104,7 +114,7 @@ for root in "${roots[@]}"; do
     -o -name __pycache__ \
     -o \( -name target -execdir test -f Cargo.toml \; \) \
     \) -prune -print0 2>/dev/null || true # unreadable folders make find exit 1
-done >"$list"
+done | sort -zu >"$list"
 
 if [[ ! -s "$list" ]]; then
   echo "nothing to clean"
