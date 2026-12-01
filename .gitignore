@@ -4,3 +4,7 @@ secrets.nix
 # Nix build out-links
 result
 result-*
+
+# Python bytecode
+__pycache__/
+*.pyc
