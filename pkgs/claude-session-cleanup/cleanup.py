@@ -5,16 +5,20 @@
    servers and databases started from those commands inherit it, including
    daemonized ones (pg_ctl, devenv up, nohup ... &). Shared daemons a session
    may happen to start first (tmux, gpg-agent, editors, Docker VMs, ...) and
-   everything running under them are left alone. Skipped on /clear and
-   /resume, where the work continues in the same window.
+   everything running under them are left alone.
 2. Deletes the session's scratchpad directory, and its project directory
    under /private/tmp/claude-<uid> when that is left empty.
+
+   On /clear and /resume the work continues in the same window, so steps 1
+   and 2 wait: the session is recorded in ~/.claude/session-cleanup-pending.json
+   and handled when that Claude Code window ends (or is found gone).
 3. Removes ./result-style out-links that the session's Nix builds created, so
    garbage collection can free those builds. Links older than the session or
    tracked by git are kept.
 4. Removes git worktrees the session created with `git worktree add`, but only
-   when they have no uncommitted changes, no ignored files other than
-   rebuildable ones (node_modules, .venv, ...), and their commits are safe
+   when git's records show the worktree was added during the session, it has
+   no uncommitted changes, no ignored files other than rebuildable ones
+   (node_modules, .venv, Nix out-links, ...), and its commits are safe
    elsewhere (merged into main/master or contained in a remote-tracking
    branch).
 5. Deletes local git branches the session created, on the same condition, and
@@ -22,16 +26,28 @@
    it is not checked out in any worktree. main, master and the remote's default
    branch are never deleted, nor are remote branches.
 
-The hook detaches and does the work in the background, so exiting Claude Code
-isn't held up. Everything it does is logged to ~/.claude/session-cleanup.log.
+The hook command starts this script in the background with nohup, so exiting
+Claude Code isn't held up; the script then leaves Claude Code's session.
+Everything it does is logged to ~/.claude/session-cleanup.log.
 
-Usage: python3 cleanup.py <path-to-git>   (hook input JSON on stdin)
+Usage: python3 cleanup.py <path-to-git> <hook shell's $PPID>
+       (hook input JSON on stdin)
 """
 
+import os
+
+# Leave Claude Code's process group and session first thing, before the
+# slower imports and the stdin read, so signals aimed at Claude Code don't
+# reach the cleanup. Fails only in the foreground of an interactive shell.
+try:
+    os.setsid()
+except OSError:
+    pass
+
 import datetime
+import fcntl
 import glob
 import json
-import os
 import re
 import shlex
 import signal
@@ -40,12 +56,17 @@ import sys
 import time
 
 GIT = sys.argv[1] if len(sys.argv) > 1 else "git"
+HOOK_PARENT = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 0
 LOG = os.path.expanduser("~/.claude/session-cleanup.log")
+PENDING = os.path.expanduser("~/.claude/session-cleanup-pending.json")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 # /clear and /resume end one conversation and continue in the same window:
-# clean up after it, but leave the servers it started running.
-KEEP_PROCESSES_REASONS = {"clear", "resume"}
+# leave its servers and scratchpad until the window ends.
+CONTINUES_REASONS = {"clear", "resume"}
+
+# Claude Code's own process, as ps shows it.
+CLAUDE_PROGRAMS = {"claude", ".claude-wrapped"}
 
 # Never delete these branches, whoever created them.
 PROTECTED_BRANCHES = {"main", "master"}
@@ -58,13 +79,14 @@ PROTECTED_PROGRAMS = {
     "gpg-agent", "scdaemon", "keyboxd", "dirmngr", "ssh-agent",
     "colima", "limactl", "lima", "docker", "podman", "orbstack",
     "nix-daemon", "claude", "code", "cursor", "zed", "emacs", "nvim",
+    "watchman", "ollama",
 }
 # macOS apps (VS Code launched with `code .`, and so on).
 PROTECTED_PATHS = ("/Applications/", ".app/Contents/")
 
 # Ignored files a worktree can be removed with: things a build or package
-# manager recreates. Anything else ignored (.env, local databases, .devenv
-# state) keeps the worktree.
+# manager recreates, plus Nix out-links (NIX_OUT_LINK). Anything else ignored
+# (.env, local databases, .devenv state) keeps the worktree.
 REBUILDABLE = {
     "node_modules", ".venv", "venv", "__pycache__", ".direnv",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".next", ".turbo",
@@ -72,7 +94,33 @@ REBUILDABLE = {
     "target", ".DS_Store",
 }
 
+NIX_OUT_LINK = re.compile(r"^result(-[\w.+-]+)?$")
+
 SEPARATORS = ";&|()\n"
+
+# Commands that run the command after them: (options taking a value).
+WRAPPERS = {
+    "sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T"},
+    "env": {"-u", "-C", "-S", "-P"},
+    "nice": {"-n"},
+    "time": set(),
+    "nohup": set(),
+    "command": set(),
+    "exec": {"-a"},
+}
+
+# nix / darwin-rebuild options that come before the subcommand and take
+# values: name -> number of values.
+NIX_VALUE_OPTIONS = {
+    "--option": 2, "--extra-experimental-features": 1,
+    "--experimental-features": 1, "--log-format": 1, "--store": 1,
+    "--eval-store": 1, "--max-jobs": 1, "-j": 1, "--cores": 1,
+    "--builders": 1, "--substituters": 1, "--extra-substituters": 1,
+    "-I": 1, "--include": 1, "--flake": 1, "--profile-name": 1,
+    "--override-input": 2, "--arg": 2, "--argstr": 2,
+}
+
+HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 
 
 def log(msg):
@@ -103,9 +151,9 @@ def session_start(transcript):
 # --- scratchpad -------------------------------------------------------------
 
 
-def clean_scratchpad():
+def clean_scratchpad(session):
     base = f"/private/tmp/claude-{os.getuid()}"
-    for path in glob.glob(f"{base}/*/{SESSION}"):
+    for path in glob.glob(f"{base}/*/{session}"):
         subprocess.run(["rm", "-rf", path])
         log(f"removed {path}")
         try:
@@ -151,12 +199,59 @@ def bash_commands(transcript):
             continue
 
 
+def strip_heredocs(command):
+    """Drop here-document bodies, which are text, not commands."""
+    lines, out, i = command.split("\n"), [], 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        for dash, _, word in HEREDOC.findall(line):
+            while i < len(lines):
+                body = lines[i].lstrip("\t") if dash else lines[i]
+                i += 1
+                if body == word:
+                    break
+    return "\n".join(out)
+
+
+def strip_comments(command):
+    """Drop # comments: a # that starts an unquoted word, up to the newline.
+    `#` inside a word (a flake reference like .#foo) or in quotes is kept."""
+    out, i, n, quote, prev = [], 0, len(command), None, "\n"
+    while i < n:
+        c = command[i]
+        if quote:
+            if c == "\\" and quote == '"' and i + 1 < n:
+                out.append(command[i:i + 2])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c == "\\" and i + 1 < n:
+            out.append(command[i:i + 2])
+            i += 2
+            prev = "a"
+            continue
+        elif c in "'\"":
+            quote = c
+        elif c == "#" and prev in " \t\n;&|()":
+            end = command.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        out.append(c)
+        prev = c
+        i += 1
+    return "".join(out)
+
+
 def simple_commands(command):
     """Split a shell command into simple commands (lists of words).
 
-    Splits on ; & | ( ) and newlines, and drops # comments. `#` inside a
-    word (a flake reference like .#foo) is kept.
+    Splits on ; & | ( ) and newlines, and drops # comments and here-document
+    bodies.
     """
+    command = strip_comments(strip_heredocs(command))
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
         lexer.whitespace = " \t\r"  # newlines separate commands
@@ -165,18 +260,12 @@ def simple_commands(command):
         tokens = list(lexer)
     except ValueError:
         return []
-    simple, current, comment = [], [], False
+    simple, current = [], []
     for t in tokens:
         if t and all(c in SEPARATORS for c in t):
             if current:
                 simple.append(current)
             current = []
-            if "\n" in t:
-                comment = False
-        elif comment:
-            continue
-        elif t.startswith("#"):
-            comment = True
         else:
             current.append(t)
     if current:
@@ -188,18 +277,17 @@ def created_things(cwd, command):
     """Yield (kind, dir, name) for each branch, worktree or out-link a shell
     command creates. kind is "branch", "worktree" or "outlink"."""
     for words in simple_commands(command):
-        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
-            words = words[1:]  # env assignments
+        words = unwrap(words)
         if not words:
             continue
-        if words[0] == "cd" and len(words) > 1:
+        if words[0] in {"cd", "pushd"} and len(words) > 1:
             cwd = os.path.join(cwd, os.path.expanduser(words[1]))
             continue
         link = nix_out_link(words)
         if link:
             yield "outlink", os.path.normpath(cwd), link
             continue
-        if words[0] != "git":
+        if os.path.basename(words[0]) != "git":
             continue
         repo, args = cwd, words[1:]
         while args and args[0].startswith("-"):
@@ -233,6 +321,36 @@ def created_things(cwd, command):
             yield "branch", repo, name
 
 
+def unwrap(words):
+    """The command a simple command runs: without environment assignments
+    and wrappers like sudo, env, time or nohup."""
+    while words:
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+            words = words[1:]
+            continue
+        options = WRAPPERS.get(os.path.basename(words[0]))
+        if options is None:
+            break
+        words = words[1:]
+        while words and words[0].startswith("-"):
+            if words[0] == "--":
+                words = words[1:]
+                break
+            words = words[2:] if words[0] in options else words[1:]
+    return words
+
+
+def subcommand(args):
+    """The first argument that isn't an option or an option's value."""
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if not a.startswith("-"):
+            return a
+        i += 1 + NIX_VALUE_OPTIONS.get(a, 0)
+    return None
+
+
 def nix_out_link(words):
     """The out-link name a Nix build command leaves, or None.
 
@@ -241,7 +359,7 @@ def nix_out_link(words):
     """
     cmd, args = os.path.basename(words[0]), words[1:]
     if cmd in {"nix", "darwin-rebuild", "nixos-rebuild"}:
-        if [a for a in args if not a.startswith("-")][:1] != ["build"]:
+        if subcommand(args) != "build":
             return None
     elif cmd != "nix-build":
         return None
@@ -378,14 +496,32 @@ def unrebuildable_ignored(path):
         if not line.startswith("!! "):
             continue
         name = line[3:].rstrip("/")
-        parts = name.split("/")
-        if any(p in REBUILDABLE or p.startswith("result") for p in parts):
+        if any(p in REBUILDABLE for p in name.split("/")):
+            continue
+        full = os.path.join(path, name)
+        if (
+            NIX_OUT_LINK.match(os.path.basename(name))
+            and os.path.islink(full)
+            and os.readlink(full).startswith("/nix/store/")
+        ):
             continue
         found.append(name)
     return found
 
 
-def clean_worktrees(transcript):
+def worktree_added_since(path, start):
+    """Whether git's record of the worktree (.git/worktrees/<name>) was
+    created after `start`. A `git worktree add` that failed, was denied or
+    only appeared in text then can't make an older worktree a target."""
+    admin = git(path, "rev-parse", "--absolute-git-dir").stdout.strip()
+    try:
+        born = os.stat(admin).st_birthtime
+    except (OSError, AttributeError):  # no birth time: can't tell, keep it
+        return False
+    return born >= start
+
+
+def clean_worktrees(transcript, start):
     """Remove worktrees made with `git worktree add` if nothing would be lost.
 
     Worktrees made by Claude Code's own worktree mode (EnterWorktree) are left
@@ -402,6 +538,9 @@ def clean_worktrees(transcript):
             if line.startswith("worktree ")
         ]
         if path not in paths[1:]:  # the first entry is the main worktree
+            continue
+        if not worktree_added_since(path, start):
+            log(f"kept worktree {path}: not added during this session")
             continue
 
         status = git(path, "status", "--porcelain")
@@ -469,30 +608,35 @@ def protected(command):
     return (
         os.path.basename(program) in PROTECTED_PROGRAMS
         or any(p in program for p in PROTECTED_PATHS)
+        # An ssh ControlMaster (ControlPersist) shared by other terminals.
+        or (command.startswith("ssh: ") and command.endswith("[mux]"))
     )
 
 
-def session_processes():
-    """{pid: (ppid, command)} for live processes started from this session,
-    minus protected programs and everything running under them."""
-    marker = re.compile(rf"(^|\s)CLAUDE_CODE_SESSION_ID={SESSION}(\s|$)")
+def ps_rows(*flags):
+    """{pid: (ppid, command)} from ps."""
+    out = subprocess.run(
+        ["/bin/ps", *flags, "-ww", "-A", "-o", "pid=,ppid=,command="],
+        capture_output=True,
+        text=True,
+    ).stdout
+    rows = {}
+    for line in out.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3:
+            rows[int(parts[0])] = (int(parts[1]), parts[2])
+    return rows
 
-    def ps(*flags):
-        out = subprocess.run(
-            ["/bin/ps", *flags, "-ww", "-A", "-o", "pid=,ppid=,command="],
-            capture_output=True,
-            text=True,
-        ).stdout
-        rows = {}
-        for line in out.splitlines():
-            parts = line.split(None, 2)
-            if len(parts) == 3:
-                rows[int(parts[0])] = (int(parts[1]), parts[2])
-        return rows
+
+def session_processes(sessions):
+    """{pid: (ppid, command)} for live processes started from these sessions,
+    minus protected programs and everything running under them."""
+    ids = "|".join(re.escape(s) for s in sessions)
+    marker = re.compile(rf"(^|\s)CLAUDE_CODE_SESSION_ID=({ids})(\s|$)")
 
     # ps -E appends the environment to the arguments; diff the two listings
     # so a command that merely mentions the session ID doesn't match.
-    args = ps()
+    args = ps_rows()
 
     def under_protected(pid):
         seen = set()
@@ -504,7 +648,7 @@ def session_processes():
         return False
 
     procs = {}
-    for pid, (ppid, full) in ps("-E").items():
+    for pid, (ppid, full) in ps_rows("-E").items():
         if pid == os.getpid() or pid not in args:
             continue
         command = args[pid][1]
@@ -515,11 +659,11 @@ def session_processes():
     return procs
 
 
-def stop_processes():
+def stop_processes(sessions):
     # Give Claude Code a moment to exit and stop its own children (MCP servers,
     # background shells) first.
     time.sleep(3)
-    procs = session_processes()
+    procs = session_processes(sessions)
     if not procs:
         return
     # Signal the top of each tree first so supervisors (process-compose,
@@ -533,18 +677,81 @@ def stop_processes():
             pass
 
     deadline = time.time() + 15
-    while time.time() < deadline and session_processes():
+    while time.time() < deadline and session_processes(sessions):
         time.sleep(1)
 
-    for pid, (_, cmd) in session_processes().items():
+    for pid, (_, cmd) in session_processes(sessions).items():
         try:
             os.kill(pid, signal.SIGTERM)
             log(f"SIGTERM {pid} (still running after its parent stopped): {cmd}")
         except ProcessLookupError:
             pass
     time.sleep(5)
-    for pid, (_, cmd) in session_processes().items():
+    for pid, (_, cmd) in session_processes(sessions).items():
         log(f"still running, left alone: {pid} {cmd}")
+
+
+# --- sessions continued after /clear or /resume ------------------------------
+
+
+def claude_pid(pid):
+    """The Claude Code process at or above pid, or 0."""
+    rows = ps_rows()
+    seen = set()
+    while pid in rows and pid not in seen and pid > 1:
+        seen.add(pid)
+        command = rows[pid][1]
+        if os.path.basename(command.split(" ", 1)[0]) in CLAUDE_PROGRAMS:
+            return pid
+        pid = rows[pid][0]
+    return 0
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def update_pending(change):
+    """Apply change(dict) to the pending file {session: claude pid} under a
+    lock and return what change() returns."""
+    with open(PENDING, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        try:
+            pending = json.loads(f.read() or "{}")
+        except ValueError:
+            pending = {}
+        result = change(pending)
+        f.seek(0)
+        f.truncate()
+        json.dump(pending, f)
+        return result
+
+
+def defer(claude):
+    def change(pending):
+        pending[SESSION] = claude
+    update_pending(change)
+
+
+def take_pending(claude):
+    """Sessions continued in this window (claude, if known), or in windows
+    that are gone."""
+    def change(pending):
+        done = [
+            s for s, pid in pending.items()
+            if s != SESSION and (pid == claude or not alive(pid))
+        ]
+        for s in done:
+            del pending[s]
+        return done
+    return update_pending(change)
 
 
 # --- main -------------------------------------------------------------------
@@ -557,36 +764,37 @@ def main():
     if not UUID.match(SESSION):
         return
 
-    # Detach: Claude Code gives SessionEnd hooks only a short time to finish.
-    if os.fork() > 0:
-        return
-    os.setsid()
-    if os.fork() > 0:
-        os._exit(0)
-    devnull = os.open(os.devnull, os.O_RDWR)
-    for fd in (0, 1, 2):
-        os.dup2(devnull, fd)
-
     reason = data.get("reason")
     transcript = data.get("transcript_path") or ""
     start = session_start(transcript)
+    claude = claude_pid(HOOK_PARENT)
     log(f"session ended ({reason}), cwd {data.get('cwd')}")
 
     # Stop servers before deleting the scratchpad or worktrees they may run
     # from; remove worktrees before branches so those are no longer checked
     # out. Without a known start time, nothing in a repo can be attributed to
-    # the session, so out-links and branches are left alone.
+    # the session, so out-links, worktrees and branches are left alone.
     steps = []
-    if reason not in KEEP_PROCESSES_REASONS:
-        steps.append(stop_processes)
-    steps.append(clean_scratchpad)
+    if reason in CONTINUES_REASONS:
+        if claude:
+            defer(claude)
+            log("kept servers and scratchpad until this window ends")
+        else:
+            log("kept servers and scratchpad; Claude Code process not found")
+    else:
+        earlier = take_pending(claude)
+        for s in earlier:
+            log(f"also cleaning up earlier session {s}")
+        sessions = [SESSION] + earlier
+        steps.append(lambda: stop_processes(sessions))
+        for s in sessions:
+            steps.append(lambda s=s: clean_scratchpad(s))
     if start is not None:
         steps.append(lambda: clean_out_links(transcript, start))
-    steps.append(lambda: clean_worktrees(transcript))
-    if start is not None:
+        steps.append(lambda: clean_worktrees(transcript, start))
         steps.append(lambda: clean_branches(transcript, start))
     else:
-        log("no session start time in the transcript; kept branches and out-links")
+        log("no session start time in the transcript; kept out-links, worktrees and branches")
 
     for step in steps:
         try:

@@ -174,10 +174,16 @@
       # On exit: delete the session's scratchpad, stop servers and databases it
       # started, and remove the worktrees and local branches it created (only
       # if nothing would be lost). Logs to ~/.claude/session-cleanup.log.
+      # Backgrounded by the shell so the hook returns before Python starts;
+      # Claude Code cancels SessionEnd hooks that are still running on exit.
+      # nohup: closing the terminal must not kill it before it detaches.
+      # $PPID is Claude Code, so a /clear can be cleaned up when the window ends.
+      # stdin goes through fd 3 because some shells (dash) give background
+      # commands /dev/null as stdin before applying `<&0`. Errors go to the log.
       SessionEnd = [{
         hooks = [{
           type = "command";
-          command = "${pkgs-unstable.python3}/bin/python3 ${./pkgs/claude-session-cleanup/cleanup.py} ${pkgs-unstable.git}/bin/git";
+          command = "exec 3<&0; nohup ${pkgs-unstable.python3}/bin/python3 -I ${./pkgs/claude-session-cleanup/cleanup.py} ${pkgs-unstable.git}/bin/git \"$PPID\" <&3 3<&- >/dev/null 2>>\"$HOME/.claude/session-cleanup.log\" &";
         }];
       }];
     };
@@ -347,7 +353,9 @@
           cat = "bat";
           nixre = "sudo darwin-rebuild switch --flake ~/Work/dotfiles#Dejans-Air";
           nixcfg = "code ~/Work/dotfiles";
-          nixgc = "sudo nix-collect-garbage -d";
+          # Root's GC doesn't see per-user profiles in ~/.local/state/nix/profiles:
+          # drop their old generations first, then collect once.
+          nixgc = "for p in ~/.local/state/nix/profiles/*(N); do [[ $p == *-link ]] || nix-env -p $p --delete-generations old; done; sudo nix-collect-garbage -d";
           nixdu = "du -shx /nix/store ";
           history = "atuin search -i";
         };
