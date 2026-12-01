@@ -1,0 +1,107 @@
+# devclean: free disk space by removing caches and project build output that
+# tools regenerate on their own. Trimmed from
+# https://github.com/dz0ny/dotfiles/blob/main/files/devclean.sh
+# Nix store garbage is collected by nixgc, not here.
+
+usage() {
+  cat <<EOF
+Usage: devclean [-n] [-y] [DIR...]
+
+Removes:
+  - unused entries in the uv cache (uv cache prune)
+  - project build output under DIR (default: \$HOME, skipping ~/Library and
+    top-level dot folders): node_modules, .next, .turbo, .parcel-cache,
+    .svelte-kit, .astro, .venv, .direnv, Python tool caches and Rust target/
+
+Options:
+  -n, --dry-run   show what would go and how big it is; delete nothing
+  -y, --yes       delete project folders without asking
+  -h, --help      show this help
+
+Projects need reinstalling afterwards (npm install, uv sync, cargo build, ...).
+Run nixgc afterwards to collect store paths that deleted .direnv folders kept alive.
+EOF
+}
+
+dry_run=0
+assume_yes=0
+roots=()
+
+while (($#)); do
+  case "$1" in
+    -n | --dry-run) dry_run=1 ;;
+    -y | --yes) assume_yes=1 ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*)
+      echo "devclean: unknown option $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *) roots+=("$1") ;;
+  esac
+  shift
+done
+((${#roots[@]})) || roots=("$HOME")
+
+step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+
+free_space() { df -h "$HOME" | awk 'NR==2 {print $4}'; }
+before=$(free_space)
+
+step "uv cache"
+du -sh "$(uv cache dir)" 2>/dev/null || true
+if ((!dry_run)); then
+  # Running uvx processes (MCP servers) hold the cache lock.
+  UV_LOCK_TIMEOUT=10 uv cache prune 2>&1 | tail -n 1 ||
+    echo "devclean: uv cache is in use; skipped" >&2
+fi
+
+step "Project build output under ${roots[*]}"
+list=$(mktemp)
+trap 'rm -f "$list"' EXIT
+for root in "${roots[@]}"; do
+  root=${root%/}
+  find "$root" -xdev \
+    \( -path "$root/Library" -o -path "$root/.*" \) -prune -o \
+    -type d \( \
+    -name node_modules -o -name .next -o -name .turbo -o -name .parcel-cache \
+    -o -name .svelte-kit -o -name .astro -o -name .venv -o -name .direnv \
+    -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \
+    -o -name __pycache__ \
+    -o \( -name target -execdir test -f Cargo.toml \; \) \
+    \) -prune -print0 2>/dev/null || true # unreadable folders make find exit 1
+done >"$list"
+
+if [[ ! -s "$list" ]]; then
+  echo "nothing to clean"
+else
+  count=$(tr -cd '\0' <"$list" | wc -c | tr -d ' ')
+  { xargs -0 du -sk <"$list" 2>/dev/null || true; } | sort -nr |
+    awk -v n="$count" '
+      { total += $1 }
+      NR <= 15 { printf "%7.1fG  %s\n", $1 / 1048576, $2 }
+      END { printf "%d folders, %.1fG in total\n", n, total / 1048576 }'
+
+  if ((!dry_run)); then
+    answer=y
+    if ((!assume_yes)); then
+      read -r -p "Delete these folders? [y/N] " answer || answer=n
+    fi
+    if [[ "$answer" == [yY]* ]]; then
+      xargs -0 rm -rf <"$list"
+      echo "deleted"
+    else
+      echo "kept"
+    fi
+  fi
+fi
+
+step "Free space"
+if ((dry_run)); then
+  echo "$before (dry run: nothing deleted)"
+else
+  echo "$before before, $(free_space) now"
+fi
