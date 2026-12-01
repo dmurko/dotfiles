@@ -22,8 +22,8 @@
    it is not checked out in any worktree. main, master and the remote's default
    branch are never deleted, nor are remote branches.
 
-The hook detaches and does the work in the background, so exiting Claude Code
-isn't held up. Everything it does is logged to ~/.claude/session-cleanup.log.
+The hook command starts this script in the background with nohup, so exiting
+Claude Code isn't held up; the script then leaves Claude Code's session. Everything it does is logged to ~/.claude/session-cleanup.log.
 
 Usage: python3 cleanup.py <path-to-git>   (hook input JSON on stdin)
 """
@@ -557,15 +557,13 @@ def main():
     if not UUID.match(SESSION):
         return
 
-    # Detach: Claude Code gives SessionEnd hooks only a short time to finish.
-    if os.fork() > 0:
-        return
-    os.setsid()
-    if os.fork() > 0:
-        os._exit(0)
-    devnull = os.open(os.devnull, os.O_RDWR)
-    for fd in (0, 1, 2):
-        os.dup2(devnull, fd)
+    # The hook command already runs this in the background. Leave Claude
+    # Code's session too, so nothing aimed at it reaches the cleanup. Fails
+    # only when run in the foreground of an interactive shell; harmless then.
+    try:
+        os.setsid()
+    except OSError:
+        pass
 
     reason = data.get("reason")
     transcript = data.get("transcript_path") or ""
