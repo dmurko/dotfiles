@@ -48,12 +48,21 @@ done
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
-free_space() { df -h "$HOME" | awk 'NR==2 {print $4}'; }
+# Free space on each volume holding $HOME (the uv cache) or a DIR.
+free_space() {
+  df -Ph "$HOME" "${roots[@]}" 2>/dev/null |
+    awk 'NR > 1 && !seen[$1]++ {
+      mount = $6; for (i = 7; i <= NF; i++) mount = mount " " $i
+      printf "%s%s on %s", sep, $4, mount; sep = ", "
+    } END { print "" }'
+}
 before=$(free_space)
 
 step "uv cache"
 du -sh "$(uv cache dir)" 2>/dev/null || true
-if ((!dry_run)); then
+if ((dry_run)); then
+  echo "(whole cache; prune removes only entries nothing uses)"
+else
   # Running uvx processes (MCP servers) hold the cache lock.
   UV_LOCK_TIMEOUT=10 uv cache prune 2>&1 | tail -n 1 ||
     echo "devclean: uv cache is in use; skipped" >&2
@@ -63,9 +72,15 @@ step "Project build output under ${roots[*]}"
 list=$(mktemp)
 trap 'rm -f "$list"' EXIT
 for root in "${roots[@]}"; do
-  root=${root%/}
-  find "$root" -xdev \
-    \( -path "$root/Library" -o -path "$root/.*" \) -prune -o \
+  [[ "$root" == / ]] || root=${root%/}
+  # ~/Library and top-level dot folders hold app data, not project output.
+  skip=()
+  if [[ "$root" == "${HOME%/}" ]]; then
+    # -path takes a glob; escape glob characters in the folder name.
+    pat=$(printf '%s' "$root" | sed 's/[][*?\\]/\\&/g')
+    skip=(\( -path "$pat/Library" -o -path "$pat/.*" \) -prune -o)
+  fi
+  find "$root" -xdev ${skip[@]+"${skip[@]}"} \
     -type d \( \
     -name node_modules -o -name .next -o -name .turbo -o -name .parcel-cache \
     -o -name .svelte-kit -o -name .astro -o -name .venv -o -name .direnv \
@@ -82,8 +97,11 @@ else
   { xargs -0 du -sk <"$list" 2>/dev/null || true; } | sort -nr |
     awk -v n="$count" '
       { total += $1 }
-      NR <= 15 { printf "%7.1fG  %s\n", $1 / 1048576, $2 }
-      END { printf "%d folders, %.1fG in total\n", n, total / 1048576 }'
+      NR <= 15 { kb = $1; sub(/^[0-9]+\t/, ""); printf "%7.1fG  %s\n", kb / 1048576, $0 }
+      END {
+        printf "%d folders, %.1fG in total\n", n, total / 1048576
+        print "(files hardlinked or cloned from elsewhere, e.g. by pnpm or uv, free less)"
+      }'
 
   if ((!dry_run)); then
     answer=y
@@ -91,8 +109,11 @@ else
       read -r -p "Delete these folders? [y/N] " answer || answer=n
     fi
     if [[ "$answer" == [yY]* ]]; then
-      xargs -0 rm -rf <"$list"
-      echo "deleted"
+      if xargs -0 rm -rf <"$list"; then
+        echo "deleted"
+      else
+        echo "devclean: some folders could not be deleted" >&2
+      fi
     else
       echo "kept"
     fi
@@ -103,5 +124,6 @@ step "Free space"
 if ((dry_run)); then
   echo "$before (dry run: nothing deleted)"
 else
-  echo "$before before, $(free_space) now"
+  echo "before: $before"
+  echo "now:    $(free_space)"
 fi
