@@ -216,6 +216,12 @@
         # macOS /usr/bin/python3 is 3.9
         python3
         pkgs-unstable.rtk
+        # Clean the uv cache and project build output; see devclean --help
+        (writeShellApplication {
+          name = "devclean";
+          runtimeInputs = [ uv ];
+          text = builtins.readFile ./pkgs/devclean/devclean.sh;
+        })
       ];
 
       programs.vim.enable = true;
@@ -341,7 +347,7 @@
           cat = "bat";
           nixre = "sudo darwin-rebuild switch --flake ~/Work/dotfiles#Dejans-Air";
           nixcfg = "code ~/Work/dotfiles";
-          nixgc = "nix-collect-garbage -d";
+          nixgc = "sudo nix-collect-garbage -d";
           nixdu = "du -shx /nix/store ";
           history = "atuin search -i";
         };
