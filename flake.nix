@@ -174,10 +174,12 @@
       # On exit: delete the session's scratchpad, stop servers and databases it
       # started, and remove the worktrees and local branches it created (only
       # if nothing would be lost). Logs to ~/.claude/session-cleanup.log.
+      # Backgrounded by the shell so the hook returns before Python starts;
+      # Claude Code cancels SessionEnd hooks that are still running on exit.
       SessionEnd = [{
         hooks = [{
           type = "command";
-          command = "${pkgs-unstable.python3}/bin/python3 ${./pkgs/claude-session-cleanup/cleanup.py} ${pkgs-unstable.git}/bin/git";
+          command = "${pkgs-unstable.python3}/bin/python3 -I ${./pkgs/claude-session-cleanup/cleanup.py} ${pkgs-unstable.git}/bin/git <&0 >/dev/null 2>&1 &";
         }];
       }];
     };
