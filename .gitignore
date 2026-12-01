@@ -1,2 +1,6 @@
 secrets.nix
 .secrets.env
+
+# Nix build out-links
+result
+result-*
