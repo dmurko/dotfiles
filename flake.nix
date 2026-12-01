@@ -37,7 +37,8 @@
       config.allowUnfree = true;
     };
 
-    # Claude Code hooks: sounds on finish/attention, plus rtk output compression.
+    # Claude Code hooks: sounds on finish/attention, rtk output compression,
+    # and session cleanup on exit.
     #
     # These are deployed through the root-owned managed-settings.json (see
     # `configuration` below) rather than programs.claude-code.settings. Claude
@@ -168,6 +169,15 @@
         hooks = [{
           type = "command";
           command = "${pkgs-unstable.rtk}/bin/rtk hook claude";
+        }];
+      }];
+      # On exit: delete the session's scratchpad, stop servers and databases it
+      # started, and remove the worktrees and local branches it created (only
+      # if nothing would be lost). Logs to ~/.claude/session-cleanup.log.
+      SessionEnd = [{
+        hooks = [{
+          type = "command";
+          command = "${pkgs-unstable.python3}/bin/python3 ${./pkgs/claude-session-cleanup/cleanup.py} ${pkgs-unstable.git}/bin/git";
         }];
       }];
     };
