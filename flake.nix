@@ -171,7 +171,8 @@
           command = "${pkgs-unstable.rtk}/bin/rtk hook claude";
         }];
       }];
-      # On exit: delete the session's scratchpad, stop servers and databases it
+      # On exit: delete the session's scratchpad and skill-creator eval
+      # workspaces (<skill>-workspace), stop servers and databases it
       # started, and remove the worktrees and local branches it created (only
       # if nothing would be lost). Logs to ~/.claude/session-cleanup.log.
       # Backgrounded by the shell so the hook returns before Python starts;
