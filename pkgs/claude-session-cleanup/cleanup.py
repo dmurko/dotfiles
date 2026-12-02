@@ -8,20 +8,24 @@
    everything running under them are left alone.
 2. Deletes the session's scratchpad directory, and its project directory
    under /private/tmp/claude-<uid> when that is left empty.
+3. Deletes skill-creator eval output: <name>-workspace directories next to a
+   skill <name>/SKILL.md, in the project's .claude/skills and .agents/skills
+   and in ~/.claude/skills.
 
    On /clear and /resume the work continues in the same window, so steps 1
-   and 2 wait: the session is recorded in ~/.claude/session-cleanup-pending.json
-   and handled when that Claude Code window ends (or is found gone).
-3. Removes ./result-style out-links that the session's Nix builds created, so
+   to 3 wait: the session is recorded in ~/.claude/session-cleanup-pending.json
+   and handled when that Claude Code window ends (or is found gone). Step 3
+   then covers the ending session's project.
+4. Removes ./result-style out-links that the session's Nix builds created, so
    garbage collection can free those builds. Links older than the session or
    tracked by git are kept.
-4. Removes git worktrees the session created with `git worktree add`, but only
+5. Removes git worktrees the session created with `git worktree add`, but only
    when git's records show the worktree was added during the session, it has
    no uncommitted changes, no ignored files other than rebuildable ones
    (node_modules, .venv, Nix out-links, ...), and its commits are safe
    elsewhere (merged into main/master or contained in a remote-tracking
    branch).
-5. Deletes local git branches the session created, on the same condition, and
+6. Deletes local git branches the session created, on the same condition, and
    only when git's reflog shows the branch was created during the session and
    it is not checked out in any worktree. main, master and the remote's default
    branch are never deleted, nor are remote branches.
@@ -161,6 +165,36 @@ def clean_scratchpad(session):
             log(f"removed empty {os.path.dirname(path)}")
         except OSError:
             pass
+
+
+# --- skill eval workspaces --------------------------------------------------
+
+
+def clean_skill_workspaces(cwd):
+    """Delete <name>-workspace directories (skill-creator eval output) that
+    sit next to a skill <name>/SKILL.md."""
+    roots = [os.path.expanduser("~/.claude/skills")]
+    if cwd:
+        top = git(cwd, "rev-parse", "--show-toplevel")
+        project = top.stdout.strip() if top.returncode == 0 else cwd
+        roots += [
+            os.path.join(project, ".claude", "skills"),
+            os.path.join(project, ".agents", "skills"),
+        ]
+    seen = set()
+    for root in roots:
+        root = os.path.realpath(root)  # .claude/skills may link to .agents/skills
+        if root in seen or not os.path.isdir(root):
+            continue
+        seen.add(root)
+        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*-workspace"))):
+            skill = path[: -len("-workspace")]
+            if os.path.islink(path) or not os.path.isdir(path):
+                continue
+            if not os.path.isfile(os.path.join(skill, "SKILL.md")):
+                continue
+            subprocess.run(["rm", "-rf", path])
+            log(f"removed skill eval workspace {path}")
 
 
 # --- reading the session's commands -----------------------------------------
@@ -789,6 +823,7 @@ def main():
         steps.append(lambda: stop_processes(sessions))
         for s in sessions:
             steps.append(lambda s=s: clean_scratchpad(s))
+        steps.append(lambda: clean_skill_workspaces(data.get("cwd") or ""))
     if start is not None:
         steps.append(lambda: clean_out_links(transcript, start))
         steps.append(lambda: clean_worktrees(transcript, start))
