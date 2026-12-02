@@ -9,8 +9,8 @@
 2. Deletes the session's scratchpad directory, and its project directory
    under /private/tmp/claude-<uid> when that is left empty.
 3. Deletes skill-creator eval output: <name>-workspace directories next to a
-   skill <name>/SKILL.md, in the project's .claude/skills and .agents/skills
-   and in ~/.claude/skills.
+   skill <name>/SKILL.md, in the project's .claude/skills, .agents/skills,
+   .agents/skills-local and skills (plugin repos), and in ~/.claude/skills.
 
    On /clear and /resume the work continues in the same window, so steps 1
    to 3 wait: the session is recorded in ~/.claude/session-cleanup-pending.json
@@ -180,6 +180,8 @@ def clean_skill_workspaces(cwd):
         roots += [
             os.path.join(project, ".claude", "skills"),
             os.path.join(project, ".agents", "skills"),
+            os.path.join(project, ".agents", "skills-local"),
+            os.path.join(project, "skills"),  # plugin repos
         ]
     seen = set()
     for root in roots:
