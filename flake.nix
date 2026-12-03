@@ -515,15 +515,65 @@
             "skill-creator@claude-plugins-official" = true;
           };
 
-          permissions.allow = [
+          permissions = {
+            allow = [
 
-            # Auto-allow read-only commands in common directories
-            "Read(~/Work/*)"
-            "Bash(cat ~/Work/*)"
-            "Bash(head ~/Work/*)"
-            "Bash(ls ~/Work/*)"
-            "Bash(tail ~/Work/*)"
-          ];
+              # Auto-allow read-only commands in common directories
+              "Read(~/Work/*)"
+              "Bash(cat ~/Work/*)"
+              "Bash(head ~/Work/*)"
+              "Bash(ls ~/Work/*)"
+              "Bash(tail ~/Work/*)"
+            ];
+
+            # Claude works in ~/Work and nowhere else. ~/Work is a working directory
+            # in every session, and the file tools (Read, Edit, Write, Grep, Glob)
+            # refuse anything outside the working directories, in every permission
+            # mode. A deny rule can't do this: deny beats allow, so denying ~/**
+            # would block ~/Work too. Claude Code still reads what it needs under
+            # ~/.claude (skills, plugins, CLAUDE.md).
+            # https://code.claude.com/docs/en/permissions
+            additionalDirectories = [ "/Users/dejanmurko/Work" ];
+            blockReadsOutsideWorkingDirectories = true;
+            blockWritesOutsideWorkingDirectories = true;
+          };
+
+          # The file-tool blocks don't reach Bash; the sandbox does. With it on,
+          # the read block also keeps sandboxed commands out of the home folder
+          # except the working directories, the temp folder and ~/.claude.
+          # The lists below are what git, gh, uv and direnv need; add a line when
+          # a tool is refused. https://code.claude.com/docs/en/sandboxing
+          sandbox = {
+            enabled = true;
+            failIfUnavailable = true;
+
+            # No escape hatch: in auto mode the classifier, not a person, would
+            # approve a command asking to run outside the sandbox.
+            allowUnsandboxedCommands = false;
+
+            # Sandboxed commands run without a prompt, as before.
+            autoAllowBashIfSandboxed = true;
+
+            filesystem = {
+              allowRead = [ "~/.gitconfig" "~/.config/git" "~/.config/direnv" "~/.config/gh" ];
+              allowWrite = [ "~/.cache/uv" "~/.local/share/uv" "~/.local/share/direnv" ];
+            };
+
+            # Sandboxed commands reach only these hosts; in auto mode any other
+            # host is refused rather than prompted.
+            network.allowedDomains = [
+              "github.com"
+              "api.github.com"
+              "*.githubusercontent.com"
+              "pypi.org"
+              "files.pythonhosted.org"
+              "registry.npmjs.org"
+              "cache.nixos.org"
+              "b2b.revolut.com"
+              "api.xero.com"
+              "identity.xero.com"
+            ];
+          };
 
           # NOTE: hooks deliberately live in managed-settings.json, not here.
           # See `claudeHooks` at the top of this flake for why.
