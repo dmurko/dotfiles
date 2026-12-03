@@ -507,68 +507,9 @@
             "skill-creator@claude-plugins-official" = true;
           };
 
-          permissions = {
-            allow = [
-
-              # Auto-allow read-only commands in common directories
-              "Read(~/Work/*)"
-              "Bash(cat ~/Work/*)"
-              "Bash(head ~/Work/*)"
-              "Bash(ls ~/Work/*)"
-              "Bash(tail ~/Work/*)"
-            ];
-
-            # Claude works in ~/Work and nowhere else. ~/Work is a working directory
-            # in every session, and the file tools (Read, Edit, Write, Grep, Glob)
-            # refuse anything outside the working directories, in every permission
-            # mode. A deny rule can't do this: deny beats allow, so denying ~/**
-            # would block ~/Work too. Claude Code still reads what it needs under
-            # ~/.claude (skills, plugins, CLAUDE.md).
-            # https://code.claude.com/docs/en/permissions
-            additionalDirectories = [ "/Users/dejanmurko/Work" ];
-            blockReadsOutsideWorkingDirectories = true;
-            blockWritesOutsideWorkingDirectories = true;
-          };
-
-          # The file-tool blocks don't reach Bash; the sandbox does. With it on,
-          # the read block also keeps sandboxed commands out of the home folder
-          # except the working directories, the temp folder and ~/.claude.
-          # The lists below are what git, gh, uv and direnv need; add a line when
-          # a tool is refused. https://code.claude.com/docs/en/sandboxing
-          sandbox = {
-            enabled = true;
-            failIfUnavailable = true;
-
-            # No escape hatch: in auto mode the classifier, not a person, would
-            # approve a command asking to run outside the sandbox.
-            allowUnsandboxedCommands = false;
-
-            # Sandboxed commands run without a prompt, as before.
-            autoAllowBashIfSandboxed = true;
-
-            filesystem = {
-              allowRead = [ "~/.gitconfig" "~/.config/git" "~/.config/direnv" "~/.config/gh" ];
-              allowWrite = [ "~/.cache/uv" "~/.local/share/uv" "~/.local/share/direnv" ];
-            };
-
-            # Sandboxed commands reach only these hosts; in auto mode any other
-            # host is refused rather than prompted.
-            network.allowedDomains = [
-              "github.com"
-              "api.github.com"
-              "*.githubusercontent.com"
-              "pypi.org"
-              "files.pythonhosted.org"
-              "registry.npmjs.org"
-              "cache.nixos.org"
-              "b2b.revolut.com"
-              "api.xero.com"
-              "identity.xero.com"
-            ];
-          };
-
-          # NOTE: hooks deliberately live in managed-settings.json, not here.
-          # See `claudeHooks` at the top of this flake for why.
+          # NOTE: hooks, permission rules and the sandbox deliberately live in
+          # managed-settings.json, not here. See `claudeHooks` at the top of
+          # this flake for why.
 
           # Prevent `Co-Authored-By: Claude` commit footer
           includeCoAuthoredBy = false;
@@ -674,9 +615,10 @@
         "Comodo AAA Services root" # AAA Certificate Services
       ];
 
-      # Claude Code hooks and the email approval rule, deployed as machine-wide managed settings.
-      # Root-owned and read-only to Claude Code, so unlike ~/.claude/settings.json
-      # it cannot be clobbered when Claude Code rewrites its own config.
+      # Claude Code hooks, permission rules and the sandbox, deployed as
+      # machine-wide managed settings. Root-owned and read-only to Claude Code,
+      # so unlike ~/.claude/settings.json it cannot be clobbered when Claude
+      # Code rewrites its own config, and project settings cannot override it.
       system.activationScripts.postActivation.text = ''
         echo "* Installing Claude Code managed settings" >&2
         mkdir -p "/Library/Application Support/ClaudeCode"
@@ -687,10 +629,102 @@
               # Every email and every Meta, Google or LinkedIn Ads change needs approval,
               # whatever a project's settings allow.
               # home-manager ships mcpServers as a plugin, hence the prefix.
-              permissions.ask = [ "mcp__plugin_claude-code-home-manager_postale__send_email" ]
+              # Sandboxed Bash runs without a prompt (autoAllowBashIfSandboxed),
+              # so merges, force pushes and requests to the banking APIs need
+              # these rules to stop for approval.
+              permissions.ask = [
+                "Bash(gh pr merge *)"
+                "Bash(git push *--force*)"
+                "Bash(git push * -f *)"
+                "Bash(*b2b.revolut.com*)"
+                "Bash(*xero.com*)"
+              ] ++ [ "mcp__plugin_claude-code-home-manager_postale__send_email" ]
                 ++ metaAdsWriteTools ++ googleAdsWriteTools ++ linkedinAdsWriteTools ++ customerIoWriteTools;
-              # FirstPromoter and Paddle are read-only.
-              permissions.deny = firstPromoterWriteTools ++ paddleWriteTools;
+              # FirstPromoter and Paddle are read-only. Remote branches are never
+              # deleted.
+              permissions.deny = [
+                "Bash(git push *--delete*)"
+                "Bash(git push * -d *)"
+                "Bash(gh api *DELETE*)"
+                "Bash(gh repo delete*)"
+              ] ++ firstPromoterWriteTools ++ paddleWriteTools;
+
+              # Claude works in ~/Work and nowhere else. ~/Work is a working
+              # directory in every session, and the file tools (Read, Edit,
+              # Write, Grep, Glob) refuse anything outside the working
+              # directories, in every permission mode. A deny rule can't do
+              # this: deny beats allow, so denying ~/** would block ~/Work too.
+              # Claude Code still reads what it needs under ~/.claude (skills,
+              # plugins, CLAUDE.md). /nix/store is read-only and holds the
+              # home-manager plugins, whose skills read their own reference
+              # files. https://code.claude.com/docs/en/permissions
+              permissions.additionalDirectories = [ "/Users/dejanmurko/Work" "/nix/store" ];
+              permissions.blockReadsOutsideWorkingDirectories = true;
+              permissions.blockWritesOutsideWorkingDirectories = true;
+
+              # The file-tool blocks don't reach Bash; the sandbox does. With it
+              # on, the read block also keeps sandboxed commands out of the home
+              # folder except the working directories, the temp folder and
+              # ~/.claude. The lists below are what git, gh, passlet, nix,
+              # direnv, uv, pip, npm, bun and wrangler need; add a line when a
+              # tool is refused. https://code.claude.com/docs/en/sandboxing
+              sandbox = {
+                enabled = true;
+                failIfUnavailable = true;
+
+                # No escape hatch: in auto mode the classifier, not a person,
+                # would approve a command asking to run outside the sandbox.
+                allowUnsandboxedCommands = false;
+
+                # Sandboxed commands run without a prompt, as before.
+                autoAllowBashIfSandboxed = true;
+
+                filesystem = {
+                  allowRead = [
+                    "~/.gitconfig" "~/.config/git" "~/.config/direnv"
+                    # Package manager configs with the 7-day release cooldown
+                    "~/.npmrc" "~/.bunfig.toml" "~/.config/uv" "~/.config/pip" "~/.bundle"
+                  ];
+                  allowWrite = [
+                    "~/.config/gh"
+                    "~/.cache/nix"
+                    "~/.cache/uv" "~/.local/share/uv"
+                    "~/.local/share/direnv"
+                    "~/.npm" "~/.bun"
+                    "~/Library/Preferences/.wrangler"
+                  ];
+                };
+
+                network = {
+                  # The nix daemon, and Passlet, which hands out GitHub
+                  # credentials. SSH is not available in the sandbox: GitHub
+                  # fetches and pushes go over HTTPS through Passlet.
+                  allowUnixSockets = [
+                    "/nix/var/nix/daemon-socket/socket"
+                    "/Users/dejanmurko/.local/share/passlet/passlet.sock"
+                  ];
+
+                  # Sandboxed commands reach only these hosts; in auto mode any
+                  # other host is refused rather than prompted.
+                  allowedDomains = [
+                    "github.com"
+                    "api.github.com"
+                    "codeload.github.com"
+                    "*.githubusercontent.com"
+                    "pypi.org"
+                    "files.pythonhosted.org"
+                    "registry.npmjs.org"
+                    "cache.nixos.org"
+                    # wrangler and the PageSpeed Insights API (hakuto)
+                    "api.cloudflare.com"
+                    "dash.cloudflare.com"
+                    "www.googleapis.com"
+                    "b2b.revolut.com"
+                    "api.xero.com"
+                    "identity.xero.com"
+                  ];
+                };
+              };
             })} \
           "/Library/Application Support/ClaudeCode/managed-settings.json"
       '';
