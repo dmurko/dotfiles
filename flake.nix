@@ -629,25 +629,10 @@
               # Every email and every Meta, Google or LinkedIn Ads change needs approval,
               # whatever a project's settings allow.
               # home-manager ships mcpServers as a plugin, hence the prefix.
-              # Sandboxed Bash runs without a prompt (autoAllowBashIfSandboxed),
-              # so merges, force pushes and requests to the banking APIs need
-              # these rules to stop for approval.
-              permissions.ask = [
-                "Bash(gh pr merge *)"
-                "Bash(git push *--force*)"
-                "Bash(git push * -f *)"
-                "Bash(*b2b.revolut.com*)"
-                "Bash(*xero.com*)"
-              ] ++ [ "mcp__plugin_claude-code-home-manager_postale__send_email" ]
+              permissions.ask = [ "mcp__plugin_claude-code-home-manager_postale__send_email" ]
                 ++ metaAdsWriteTools ++ googleAdsWriteTools ++ linkedinAdsWriteTools ++ customerIoWriteTools;
-              # FirstPromoter and Paddle are read-only. Remote branches are never
-              # deleted.
-              permissions.deny = [
-                "Bash(git push *--delete*)"
-                "Bash(git push * -d *)"
-                "Bash(gh api *DELETE*)"
-                "Bash(gh repo delete*)"
-              ] ++ firstPromoterWriteTools ++ paddleWriteTools;
+              # FirstPromoter and Paddle are read-only.
+              permissions.deny = firstPromoterWriteTools ++ paddleWriteTools;
 
               # Claude works in ~/Work and nowhere else. ~/Work is a working
               # directory in every session, and the file tools (Read, Edit,
@@ -676,21 +661,25 @@
                 # would approve a command asking to run outside the sandbox.
                 allowUnsandboxedCommands = false;
 
-                # Sandboxed commands run without a prompt, as before.
-                autoAllowBashIfSandboxed = true;
+                # The sandbox limits what Bash can reach; it doesn't change how
+                # Bash commands are approved.
+                autoAllowBashIfSandboxed = false;
 
                 filesystem = {
                   allowRead = [
                     "~/.gitconfig" "~/.config/git" "~/.config/direnv"
+                    # nix.conf access tokens and the netrc for private flake inputs
+                    "~/.config/nix"
                     # Package manager configs with the 7-day release cooldown
                     "~/.npmrc" "~/.bunfig.toml" "~/.config/uv" "~/.config/pip" "~/.bundle"
                   ];
                   allowWrite = [
-                    "~/.config/gh"
+                    "~/.config/gh" "~/.local/state/gh"
                     "~/.cache/nix"
                     "~/.cache/uv" "~/.local/share/uv"
                     "~/.local/share/direnv"
                     "~/.npm" "~/.bun"
+                    "~/Library/Caches/pip"
                     "~/Library/Preferences/.wrangler"
                   ];
                 };
@@ -715,6 +704,9 @@
                     "files.pythonhosted.org"
                     "registry.npmjs.org"
                     "cache.nixos.org"
+                    # devenv and its binary caches
+                    "cachix.org"
+                    "*.cachix.org"
                     # wrangler and the PageSpeed Insights API (hakuto)
                     "api.cloudflare.com"
                     "dash.cloudflare.com"
