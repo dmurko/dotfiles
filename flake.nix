@@ -37,8 +37,8 @@
       config.allowUnfree = true;
     };
 
-    # Claude Code hooks: sounds on finish/attention, rtk output compression,
-    # and session cleanup on exit.
+    # Claude Code hooks: sounds on finish/attention and session cleanup on
+    # exit.
     #
     # These are deployed through the root-owned managed-settings.json (see
     # `configuration` below) rather than programs.claude-code.settings. Claude
@@ -164,13 +164,6 @@
           command = "afplay '${claudeSounds}/computer-beep.wav'";
         }];
       }];
-      PreToolUse = [{
-        matcher = "Bash";
-        hooks = [{
-          type = "command";
-          command = "${pkgs-unstable.rtk}/bin/rtk hook claude";
-        }];
-      }];
       # On exit: delete the session's scratchpad and skill-creator eval
       # workspaces (<skill>-workspace), stop servers and databases it
       # started, and remove the worktrees and local branches it created (only
@@ -222,7 +215,6 @@
         # Python 3.10+ for Claude Code plugin hooks (security-guidance);
         # macOS /usr/bin/python3 is 3.9
         python3
-        pkgs-unstable.rtk
         # Clean the uv cache and project build output; see devclean --help
         (writeShellApplication {
           name = "devclean";
@@ -570,15 +562,6 @@
           ## Git
 
           Never delete a remote branch, in any repository. When asked to delete a branch, delete only the local one.
-
-
-          ## RTK
-
-          Bash calls are transparently rewritten through `rtk`, a proxy that compresses command output to save context. You do not need to invoke it yourself for ordinary commands - the hook handles it.
-
-          - `rtk proxy <cmd>` - run a command UNFILTERED. Use this when you suspect the compression is hiding something you need (odd test output, a diff that looks truncated, a parse that doesn't add up).
-          - `rtk gain` - token savings so far; `rtk discover` - missed opportunities.
-          - Only Bash goes through rtk. `Read`, `Grep` and `Glob` are untouched.
         '';
       };
 
