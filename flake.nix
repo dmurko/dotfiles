@@ -150,18 +150,18 @@
       "create_report" "create_client_side_token" "revoke_client_side_token"
     ]) paddleAccounts;
 
-    claudeSounds = "/Users/dejanmurko/Documents/Claude Sounds";
+    agentSounds = "/Users/dejanmurko/Documents/Agent Sounds";
     claudeHooks = {
       Stop = [{
         hooks = [{
           type = "command";
-          command = "afplay '${claudeSounds}/computer-chirp.wav'";
+          command = "afplay '${agentSounds}/computer-chirp.wav'";
         }];
       }];
       Notification = [{
         hooks = [{
           type = "command";
-          command = "afplay '${claudeSounds}/computer-beep.wav'";
+          command = "afplay '${agentSounds}/computer-beep.wav'";
         }];
       }];
       # On exit: delete the session's scratchpad and skill-creator eval
@@ -572,6 +572,23 @@
 
       # Create config files in ~/
       home.file = {
+        ".codex/hooks.json".text = let
+          play = filename: {
+            type = "command";
+            command = "/usr/bin/afplay '${agentSounds}/${filename}'";
+          };
+          beep = play "computer-beep.wav";
+        in builtins.toJSON {
+          hooks = {
+            Stop = [{ hooks = [ (play "computer-chirp.wav") ]; }];
+            PermissionRequest = [{ hooks = [ beep ]; }];
+            PreToolUse = [{
+              matcher = "^(functions[.])?request_user_input(_async)?$";
+              hooks = [ beep ];
+            }];
+          };
+        };
+
         ".editor" = {
           executable = true;
           text = ''
