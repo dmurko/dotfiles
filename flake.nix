@@ -390,8 +390,8 @@
             args = [ "-y" "suganthan-gsc-mcp" ];
             env = {
               GSC_AUTH_MODE = "service_account";
-              GSC_KEY_FILE = "\${GSC_KEY_FILE}";
-              GSC_SITE_URL = "\${GSC_SITE_URL}";
+              GSC_KEY_FILE = "\${GSC_KEY_FILE:-${config.home.homeDirectory}/.config/gsc/service-account.json}";
+              GSC_SITE_URL = "\${GSC_SITE_URL:-}";
             };
           };
 
