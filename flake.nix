@@ -562,6 +562,11 @@
           ## Git
 
           Never delete a remote branch, in any repository. When asked to delete a branch, delete only the local one.
+
+
+          ## Clipboard
+
+          Never read the clipboard, and never write or suggest a command or script that does (`pbpaste`, `xclip -o`, `wl-paste`, `Get-Clipboard` or similar). To get a secret onto disk, say which file or environment variable it goes in and let the owner put it there.
         '';
       };
 
