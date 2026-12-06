@@ -344,8 +344,8 @@
         };
         shellAliases = {
           cat = "bat";
-          nixre = "sudo darwin-rebuild switch --flake ~/Work/dotfiles#Dejans-Air";
-          nixcfg = "code ~/Work/dotfiles";
+          nixre = "sudo darwin-rebuild switch --flake ~/Work/Code/dotfiles#Dejans-Air";
+          nixcfg = "code ~/Work/Code/dotfiles";
           # Root's GC doesn't see per-user profiles in ~/.local/state/nix/profiles:
           # drop their old generations first, then collect once.
           nixgc = "for p in ~/.local/state/nix/profiles/*(N); do [[ $p == *-link ]] || nix-env -p $p --delete-generations old; done; sudo nix-collect-garbage -d";
@@ -358,7 +358,7 @@
         };
         initContent = ''
           eval "$(atuin init zsh --disable-up-arrow)"
-          [[ -f ~/Work/dotfiles/.secrets.env ]] && source ~/Work/dotfiles/.secrets.env
+          [[ -f ~/Work/Code/dotfiles/.secrets.env ]] && source ~/Work/Code/dotfiles/.secrets.env
 
           function edithosts {
               export EDITOR="code --wait"

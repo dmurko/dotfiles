@@ -32,7 +32,7 @@ nixgc
 
 Go to
 ```
-cd ~/Work/dotfiles
+cd ~/Work/Code/dotfiles
 ```
 
 Run
@@ -50,7 +50,7 @@ nixre
 Open dotfiles in VS Code
 
 ```
-code ~/Work/dotfiles
+code ~/Work/Code/dotfiles
 ```
 
 Commit changes via Code to GitHub.
