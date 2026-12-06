@@ -333,6 +333,7 @@
           LANG = "en_US.UTF-8";
           EDITOR = "~/.editor";
           AGENT_BROWSER_IDLE_TIMEOUT_MS = "300000";
+          AI_OS = "$HOME/ai-os";
 
           # Enable a few neat OMZ features
           HYPHEN_INSENSITIVE = "true";
