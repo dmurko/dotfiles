@@ -103,7 +103,7 @@ def config():
         values[key] = "" if value.startswith("${") else value
     missing = [key for key, value in values.items() if not value]
     if missing:
-        raise ToolError("Missing environment variable(s): " + ", ".join(missing) + " (see ~/Work/dotfiles/.secrets.env)")
+        raise ToolError("Missing environment variable(s): " + ", ".join(missing) + " (see ~/Work/Code/dotfiles/.secrets.env)")
     host = os.environ.get("POSTALE_HOST") or "mail.postale.io"
     return values["POSTALE_USER"], values["POSTALE_PASSWORD"], host
 
