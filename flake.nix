@@ -662,8 +662,16 @@
               # home-manager ships mcpServers as a plugin, hence the prefix.
               permissions.ask = [ "mcp__plugin_claude-code-home-manager_postale__send_email" ]
                 ++ metaAdsWriteTools ++ googleAdsWriteTools ++ linkedinAdsWriteTools ++ customerIoWriteTools;
-              # FirstPromoter and Paddle are read-only.
-              permissions.deny = firstPromoterWriteTools ++ paddleWriteTools;
+              # FirstPromoter and Paddle are read-only. Credential files stay out of
+              # conversations; sourcing them in a shell still works, so skills keep
+              # loading .secrets the way they do.
+              permissions.deny = firstPromoterWriteTools ++ paddleWriteTools ++ [
+                "Read(//**/*.pem)"
+                "Read(//**/.envrc.local)"
+                "Read(//**/.secrets)"
+                "Read(//**/.secrets.env)"
+                "Read(//**/.xero-tokens.json)"
+              ];
             })} \
           "/Library/Application Support/ClaudeCode/managed-settings.json"
       '';
