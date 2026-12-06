@@ -344,8 +344,8 @@
         };
         shellAliases = {
           cat = "bat";
-          nixre = "sudo darwin-rebuild switch --flake ~/Work/Code/dotfiles#Dejans-Air";
-          nixcfg = "code ~/Work/Code/dotfiles";
+          nixre = "sudo darwin-rebuild switch --flake ~/ai-os/Code/dotfiles#Dejans-Air";
+          nixcfg = "code ~/ai-os/Code/dotfiles";
           # Root's GC doesn't see per-user profiles in ~/.local/state/nix/profiles:
           # drop their old generations first, then collect once.
           nixgc = "for p in ~/.local/state/nix/profiles/*(N); do [[ $p == *-link ]] || nix-env -p $p --delete-generations old; done; sudo nix-collect-garbage -d";
@@ -358,7 +358,7 @@
         };
         initContent = ''
           eval "$(atuin init zsh --disable-up-arrow)"
-          [[ -f ~/Work/Code/dotfiles/.secrets.env ]] && source ~/Work/Code/dotfiles/.secrets.env
+          [[ -f ~/ai-os/Code/dotfiles/.secrets.env ]] && source ~/ai-os/Code/dotfiles/.secrets.env
 
           function edithosts {
               export EDITOR="code --wait"
@@ -456,7 +456,7 @@
             args = [ "adloop@0.41.2" ];
             env = {
               ADLOOP_TOOLSETS = "ads";
-              ADLOOP_CONFIG = "/Users/dejanmurko/Work/Ops/marketeer/.adloop/config.yaml";
+              ADLOOP_CONFIG = "/Users/dejanmurko/ai-os/Ops/marketeer/.adloop/config.yaml";
             };
           };
 
@@ -474,7 +474,7 @@
               "liads-mcp-server"
             ];
             env = {
-              LIADS_CONFIG = "/Users/dejanmurko/Work/Ops/marketeer/.liads/config.yaml";
+              LIADS_CONFIG = "/Users/dejanmurko/ai-os/Ops/marketeer/.liads/config.yaml";
             };
           };
         }
@@ -510,11 +510,11 @@
           permissions.allow = [
 
             # Auto-allow read-only commands in common directories
-            "Read(~/Work/*)"
-            "Bash(cat ~/Work/*)"
-            "Bash(head ~/Work/*)"
-            "Bash(ls ~/Work/*)"
-            "Bash(tail ~/Work/*)"
+            "Read(~/ai-os/*)"
+            "Bash(cat ~/ai-os/*)"
+            "Bash(head ~/ai-os/*)"
+            "Bash(ls ~/ai-os/*)"
+            "Bash(tail ~/ai-os/*)"
           ];
 
           # NOTE: hooks deliberately live in managed-settings.json, not here.
