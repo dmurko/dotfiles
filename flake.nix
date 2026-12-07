@@ -8,6 +8,8 @@
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
     home-manager.url = "github:nix-community/home-manager/release-26.05";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
+    passlet.url = "github:ParetoSecurity/passlet";
+    passlet.inputs.nixpkgs.follows = "nixpkgs";
 
     # Shared Claude Code configuration for Niteo
     niteo-claude.url = "github:teamniteo/claude";
@@ -21,7 +23,7 @@
 
   };
 
-  outputs = inputs@{ self, nixpkgs, nixpkgs-unstable, nix-darwin, home-manager, niteo-claude, mcp-nixos, llm-agents, devenv }:
+  outputs = inputs@{ self, nixpkgs, nixpkgs-unstable, nix-darwin, home-manager, niteo-claude, mcp-nixos, llm-agents, devenv, passlet }:
   let
 
     pkgs-unstable = import nixpkgs-unstable {
@@ -61,6 +63,13 @@
     };
 
     homeconfig = { pkgs, lib, ... }: {
+      imports = [ passlet.homeManagerModules.default ];
+
+      programs.passlet = {
+        enable = true;
+        service.tailscale = true;
+      };
+
       # Home Manager configuration
       # https://nix-community.github.io/home-manager/
       home.homeDirectory = lib.mkForce "/Users/dejanmurko";

@@ -45,6 +45,12 @@ Activate Privileges. Then
 nixre
 ```
 
+## Passlet on cruncher
+
+Run `nixre` on the Mac to install Passlet and enable its Tailscale listener. Tailscale must be connected to the Niteo tailnet. If Passlet was installed through Homebrew, uninstall that cask before activating the Nix-managed service.
+
+Run `passlet approver pair` on the Mac, then run its printed Tailscale pairing command on cruncher. Use the command containing `https://` and port `17400`, not the default-socket command. Approve pairing on the Mac, then run `passlet doctor` on cruncher to verify access. If no Tailscale command appears, run `passlet approver doctor` on the Mac to diagnose the listener and forwarding.
+
 ## Commit changes
 
 Open dotfiles in VS Code
