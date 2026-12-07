@@ -188,6 +188,7 @@
       imports = [ passlet.homeManagerModules.default ];
 
       programs.passlet.enable = true;
+      programs.passlet.service.tailscale = true;
       programs.passlet.plugins.claude-code.enable = true;
       programs.claude-code.marketplaces.hakuto = hakuto;
       # Passlet registers its marketplace via programs.claude-code.marketplaces,
