@@ -430,6 +430,18 @@
             };
           };
 
+          # info@niteo.co, read for incoming invoices. Read-only: the server
+          # drops send_email, and managed settings deny it as well.
+          postale-info = {
+            command = "${pkgs.python3}/bin/python3";
+            args = [ "${./pkgs/postale-mcp/server.py}" ];
+            env = {
+              POSTALE_USER = "\${POSTALE_INFO_USER}";
+              POSTALE_PASSWORD = "\${POSTALE_INFO_PASSWORD}";
+              POSTALE_READ_ONLY = "1";
+            };
+          };
+
           # Meta Ads MCP (Meta-hosted; OAuth via /mcp, Facebook Login for Business).
           # Every write tool asks first, see metaAdsWriteTools and managed settings.
           # https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started
@@ -662,7 +674,7 @@
               # home-manager ships mcpServers as a plugin, hence the prefix.
               permissions.ask = [ "mcp__plugin_claude-code-home-manager_postale__send_email" ]
                 ++ metaAdsWriteTools ++ googleAdsWriteTools ++ linkedinAdsWriteTools ++ customerIoWriteTools;
-              # FirstPromoter and Paddle are read-only. Credential files stay out of
+              # FirstPromoter, Paddle and info@niteo.co are read-only. Credential files stay out of
               # conversations; sourcing them in a shell still works, so skills keep
               # loading .secrets the way they do.
               permissions.deny = firstPromoterWriteTools ++ paddleWriteTools ++ [
@@ -671,6 +683,7 @@
                 "Read(//**/.secrets)"
                 "Read(//**/.secrets.env)"
                 "Read(//**/.xero-tokens.json)"
+                "mcp__plugin_claude-code-home-manager_postale-info__send_email"
               ];
             })} \
           "/Library/Application Support/ClaudeCode/managed-settings.json"

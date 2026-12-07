@@ -436,6 +436,10 @@ def send_email(args):
 
 HANDLERS = {"list_messages": list_messages, "read_message": read_message, "send_email": send_email}
 
+if os.environ.get("POSTALE_READ_ONLY") == "1":
+    TOOLS = [tool for tool in TOOLS if tool["annotations"]["readOnlyHint"]]
+    HANDLERS = {tool["name"]: HANDLERS[tool["name"]] for tool in TOOLS}
+
 
 # --- MCP over stdio -----------------------------------------------------------
 
