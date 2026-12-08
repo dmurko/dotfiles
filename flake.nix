@@ -37,8 +37,8 @@
       config.allowUnfree = true;
     };
 
-    # Claude Code hooks: sounds on finish/attention and session cleanup on
-    # exit.
+    # Claude Code hooks: session cleanup on exit. Finish/attention sounds for
+    # Claude Code and Codex come from Rex, so neither has sound hooks here.
     #
     # These are deployed through the root-owned managed-settings.json (see
     # `configuration` below) rather than programs.claude-code.settings. Claude
@@ -150,20 +150,7 @@
       "create_report" "create_client_side_token" "revoke_client_side_token"
     ]) paddleAccounts;
 
-    agentSounds = "/Users/dejanmurko/Documents/Agent Sounds";
     claudeHooks = {
-      Stop = [{
-        hooks = [{
-          type = "command";
-          command = "afplay '${agentSounds}/computer-chirp.wav'";
-        }];
-      }];
-      Notification = [{
-        hooks = [{
-          type = "command";
-          command = "afplay '${agentSounds}/computer-beep.wav'";
-        }];
-      }];
       # On exit: delete the session's scratchpad and skill-creator eval
       # workspaces (<skill>-workspace), stop servers and databases it
       # started, and remove the worktrees and local branches it created (only
@@ -591,23 +578,6 @@
 
       # Create config files in ~/
       home.file = {
-        ".codex/hooks.json".text = let
-          play = filename: {
-            type = "command";
-            command = "/usr/bin/afplay '${agentSounds}/${filename}'";
-          };
-          beep = play "computer-beep.wav";
-        in builtins.toJSON {
-          hooks = {
-            Stop = [{ hooks = [ (play "computer-chirp.wav") ]; }];
-            PermissionRequest = [{ hooks = [ beep ]; }];
-            PreToolUse = [{
-              matcher = "^(functions[.])?request_user_input(_async)?$";
-              hooks = [ beep ];
-            }];
-          };
-        };
-
         ".editor" = {
           executable = true;
           text = ''
