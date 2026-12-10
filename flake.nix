@@ -400,6 +400,13 @@
             url = "https://mcp.monid.ai/v1";
           };
 
+          # Looot MCP (remote, OAuth via /mcp).
+          # https://docs.looot.ai/connect/claude-code
+          looot = {
+            type = "http";
+            url = "https://api.looot.ai/mcp";
+          };
+
           # Details MCP (remote, OAuth via /mcp).
           details = {
             type = "http";
