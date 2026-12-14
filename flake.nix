@@ -2,11 +2,11 @@
   description = "dmurko's nix-darwin system flake";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
-    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    nix-darwin.url = "github:LnL7/nix-darwin/nix-darwin-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    nixpkgs-unstable.follows = "llm-agents/nixpkgs";
+    nix-darwin.url = "github:LnL7/nix-darwin/nix-darwin-26.11";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
-    home-manager.url = "github:nix-community/home-manager/release-26.05";
+    home-manager.url = "github:nix-community/home-manager/release-26.11";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
     # Shared Claude Code configuration for Niteo
@@ -19,8 +19,6 @@
 
     devenv.url = "github:cachix/devenv";
 
-    # Temporary, scoped GitHub credentials for coding agents, approved on this Mac
-    # https://passlet.dev/get-started/
     passlet.url = "github:ParetoSecurity/passlet";
     passlet.inputs.nixpkgs.follows = "nixpkgs";
 
