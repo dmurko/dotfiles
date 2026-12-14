@@ -361,7 +361,19 @@
         package = claudeCode;
 
         # Get team MCPs from teamniteo/agents
-        mcpServers = niteo-agents.lib.mcpServers pkgs // {
+        mcpServers = niteo-agents.lib.mcpServers pkgs
+          // pkgs.lib.optionalAttrs (pkgs.lib.versionAtLeast pkgs.python3Packages.mcp.version "2") {
+            # ImageSorcery uses FastMCP 2, which requires the MCP 1.x SDK.
+            # https://github.com/teamniteo/agents/issues/72
+            imagesorcery-mcp.command = pkgs.lib.getExe (
+              (niteo-agents.lib.mcpPackages pkgs).imagesorcery-mcp.override {
+                fastmcp = (niteo-agents.lib.mcpPackages pkgs).fastmcp.override {
+                  mcp = pkgs.python3Packages.mcp_1;
+                };
+              }
+            );
+          }
+          // {
           # OAuth: authenticate via `/mcp` in Claude Code after rebuild.
           # https://docs.ahrefs.com/mcp/docs/claude-code
           ahrefs = {
