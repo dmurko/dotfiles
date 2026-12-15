@@ -11,6 +11,16 @@
   pkgs,
   ...
 }:
+let
+  # Pi invokes its shell tool as `<shellPath> -c <command>`, non-interactively,
+  # so ~/.zshrc (nixre, aliases, PATH) never loads. Route through an
+  # interactive zsh instead: `!` commands and the bash tool then behave like
+  # a terminal.
+  piZsh = pkgs.writeShellScript "pi-zsh" ''
+    if [ "$1" = "-c" ]; then shift; fi
+    exec ${pkgs.zsh}/bin/zsh -i -c "$1"
+  '';
+in
 {
   imports = [
     commonModules.direnv
@@ -163,6 +173,7 @@
         defaultProvider = "thinkstation";
         defaultModel = "qwen4";
         enabledModels = [ "thinkstation/qwen4" ];
+        shellPath = "${piZsh}";
 
         # Pi has no setting that limits it to one provider, and offers every one
         # it finds credentials for. This quits before a request leaves for any
