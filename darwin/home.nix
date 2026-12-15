@@ -126,5 +126,49 @@
 
       context = commonModules.personalContext;
     };
+
+    # Pi runs only qwen4, served by Ollama on the ThinkStation over Tailscale.
+    # The wrapper hides OPENAI_API_KEY, and the pi-thinkstation-only.ts
+    # extension quits Pi before a request can leave for any other provider,
+    # whatever keys or logins it finds.
+    pi-coding-agent = {
+      enable = true;
+
+      # Pi offers every provider it finds a key for. Hide ours, so it can only
+      # ever run the local model.
+      package = pkgs.writeShellScriptBin "pi" ''
+        unset OPENAI_API_KEY
+        exec ${lib.getExe llm-agents.packages.aarch64-darwin.pi} "$@"
+      '';
+
+      models.providers.thinkstation = {
+        baseUrl = "http://thinkstationpgx-0f71.taile9fc7a.ts.net:11434/v1";
+        api = "openai-completions";
+        # Ollama ignores the key, but Pi lists no model without one.
+        apiKey = "ollama";
+        models = [
+          {
+            id = "qwen4";
+            reasoning = true;
+            input = [
+              "text"
+              "image"
+            ];
+            contextWindow = 262144;
+          }
+        ];
+      };
+
+      settings = {
+        defaultProvider = "thinkstation";
+        defaultModel = "qwen4";
+        enabledModels = [ "thinkstation/qwen4" ];
+
+        # Pi has no setting that limits it to one provider, and offers every one
+        # it finds credentials for. This quits before a request leaves for any
+        # other.
+        extensions = [ "${../common/pi-thinkstation-only.ts}" ];
+      };
+    };
   };
 }
