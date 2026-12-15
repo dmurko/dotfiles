@@ -81,7 +81,7 @@
     zsh = {
       sessionVariables.EDITOR = "~/.editor";
       shellAliases = {
-        nixre = "sudo darwin-rebuild switch --flake ~/ai-os/Code/dotfiles#Dejans-Air";
+        nixre = "/Applications/Privileges.app/Contents/MacOS/PrivilegesCLI --add && sudo darwin-rebuild switch --flake ~/ai-os/Code/dotfiles#Dejans-Air";
         nixcfg = "code ~/ai-os/Code/dotfiles";
         # Root's GC doesn't see per-user profiles in ~/.local/state/nix/profiles:
         # drop their old generations first, then collect once.
