@@ -5,7 +5,12 @@
   llm-agents,
   passlet,
 }:
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   imports = [
     commonModules.direnv
@@ -21,7 +26,14 @@
   home = {
     homeDirectory = lib.mkForce "/Users/dejanmurko";
     stateVersion = "25.11";
-    packages = [ devenv.packages.aarch64-darwin.devenv ];
+    packages = [
+      devenv.packages.aarch64-darwin.devenv
+
+      # Accounting MCP servers. Only the commands are installed here: mayet-ops
+      # and niteo-ops configure them per company in their own .mcp.json.
+      (pkgs.callPackage ../pkgs/minimax-mcp-server { })
+      (pkgs.callPackage ../pkgs/xero-mcp-server { })
+    ];
 
     # Claude Code rewrites the marketplace file during refresh.
     file."${config.programs.claude-code.configDir}/plugins/known_marketplaces.json".force = true;
