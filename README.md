@@ -48,7 +48,7 @@ Run
 nix flake update
 ```
 
-Activate Privileges. Then
+`nixre` asks for Privileges escalation before rebuilding:
 ```
 nixre
 ```
